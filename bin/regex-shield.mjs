@@ -199,7 +199,7 @@ function main() {
   }
 
   if (options.json) {
-    const payload = jsonPayload(results.filter((entry) => entry.analysis), options.threshold, failed);
+    const payload = jsonPayload(results.filter((entry) => entry.analysis), options.threshold, failed || parseFailure);
     if (parseFailure) {
       payload.parseErrors = results.filter((entry) => entry.error).map((entry) => ({
         index: entry.index,

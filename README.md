@@ -158,7 +158,9 @@ $ echo $?
 Options: `--flags`, `--threshold`, `--json`, `--no-witness`, `--no-broad`,
 `--stdin`. Exit codes: `0` below threshold, `1` at or above threshold, `2`
 usage or parse error. `--json` output is stable and contains no timings or
-absolute paths, so it can be diffed in CI.
+absolute paths, so it can be diffed in CI. Its `safe` field is `false` when a
+pattern reaches the threshold or could not be parsed; `parseErrors` lists the
+patterns that could not.
 
 ## Historical coverage
 
