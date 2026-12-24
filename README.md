@@ -83,6 +83,9 @@ Options: `flags`, `threshold` (used by the predicates), `witnesses` (default
 Boolean convenience wrapper. The default threshold is `medium`, so low
 informational findings do not fail the gate.
 
+The threshold is inclusive: a pattern whose risk equals it fails, and `safe` fails
+every pattern. `assertSafeRegex` and the CLI `--threshold` compare the same way.
+
 ### `assertSafeRegex(input, options?)`
 
 Returns the analysis when the pattern is below the threshold, otherwise throws
