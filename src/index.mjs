@@ -17,7 +17,7 @@ import {
 import { parseRegex, RegexParseError } from './parser.mjs';
 import { CharSet } from './charset.mjs';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 // Batch helper: analyze an array of patterns and return one result per entry.
 // Invalid patterns throw, exactly like analyzeRegex, so a scan failure is never
