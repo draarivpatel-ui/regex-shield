@@ -226,7 +226,7 @@ documented here so the boundary of the rule set is explicit rather than implied.
 
 ## Tests
 
-The suite has 348 deterministic tests and runs on the built in Node test runner:
+The suite has 351 deterministic tests and runs on the built in Node test runner:
 
 ```
 npm test

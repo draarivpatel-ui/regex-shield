@@ -1824,13 +1824,20 @@ function anBuildPositions(root) {
     }
   };
   const empty = () => ({ nullable: true, first: [], last: [] });
+  // `double` marks a part that can read nothing in two ways, as in (?:|b*). Each
+  // step across it is two readings, so the positions on its other side are listed
+  // twice, and link() finds them. Twice is enough, whatever the real number.
+  const twiceOver = (positions) => [...new Set(positions)].flatMap((position) => [position, position]);
   const concat = (left, right) => {
+    const nullable = left.nullable && right.nullable;
+    const first = left.nullable
+      ? left.first.concat(left.double ? twiceOver(right.first) : right.first)
+      : left.first;
+    const last = right.nullable
+      ? (right.double ? twiceOver(left.last) : left.last).concat(right.last)
+      : right.last;
     link(left.last, right.first);
-    return {
-      nullable: left.nullable && right.nullable,
-      first: left.nullable ? left.first.concat(right.first) : left.first,
-      last: right.nullable ? left.last.concat(right.last) : right.last
-    };
+    return { nullable, double: nullable && (left.double === true || right.double === true), first, last };
   };
   // True when leaving out an assertion made this part able to read nothing.
   const passes = (part) => part.nullable && part.asserts === true;
@@ -1857,12 +1864,13 @@ function anBuildPositions(root) {
       return result;
     }
     if (node.type === 'alternation') {
-      const result = { nullable: false, first: [], last: [], asserts: false };
+      const result = { nullable: false, double: false, first: [], last: [], asserts: false };
       for (const option of node.options) {
         const next = build(option);
         if (next === null) return null;
         if (result.nullable && next.nullable && (passes(result) || passes(next))) unsure = true;
         result.asserts ||= passes(next);
+        result.double ||= next.double === true || (result.nullable && next.nullable);
         result.nullable = result.nullable || next.nullable;
         result.first.push(...next.first);
         result.last.push(...next.last);
@@ -1887,28 +1895,31 @@ function anBuildPositions(root) {
           last: next.last
         };
       }
+      if (node.min === 1 && node.max === 1) return build(node.body);
       // x{0,3} is (?:x(?:x(?:x)?)?)?, so a copy only follows the one before it.
       let taken = empty();
       let nullable = node.min === 0;
-      let asserts = false;
-      const last = new Set();
+      let double = false;
+      const last = [];
       const copies = node.max === Infinity ? Math.max(node.min, 1) : node.max;
       for (let copy = 1; copy <= copies; copy += 1) {
         const before = sets.length;
         const next = build(node.body);
         if (next === null) return null;
-        // x{1} passes nothing in one way, but the parts around it have to know.
-        if (passes(next) && (node.min !== 1 || node.max !== 1)) unsure = true;
-        asserts ||= passes(next);
+        if (passes(next)) unsure = true;
+        if (sets.length === before) return { nullable: true, double: node.min > 0 && next.double === true, first: [], last: [] };
         if (node.max === Infinity && copy === copies) link(next.last, next.first);
         taken = concat(taken, next);
-        if (copy >= node.min) {
-          nullable = nullable || taken.nullable;
-          taken.last.forEach((position) => last.add(position));
+        // A copy after the required ones never reads nothing: the engine
+        // refuses an optional iteration that is empty.
+        if (copy > node.min) last.push(...next.last);
+        if (copy === node.min) {
+          nullable = taken.nullable;
+          double = taken.double;
+          last.push(...taken.last);
         }
-        if (sets.length === before) return { nullable: true, first: [], last: [], asserts };
       }
-      return { nullable, first: taken.first, last: [...last], asserts };
+      return { nullable, double, first: taken.first, last };
     }
     return null;
   };

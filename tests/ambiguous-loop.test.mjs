@@ -211,3 +211,25 @@ test('a loop that passes nothing in two ways is refused behind an exact {1} as w
   assert.equal(isSafeRegex('^(?:(?:(?=a)){1}a)+!$'), true);
   assert.equal(isSafeRegex('^(?:(?:(?=a)a){1}|b)+!$'), true);
 });
+
+test('a loop that reads nothing in two ways is refused', () => {
+  const parts = ['(?:|)', '(|)', '(|())', '(?:(?:|)){1}', '(?:|){1}', '(?:|){2}', '(?:b*|c*)', '(?:b?|)', '(?:|)(?:|)', '(?:(?:|)b?)'];
+  for (const part of parts) {
+    for (const body of [`${part}a`, `a${part}`, `(?:${part}a|d)`, `(?:a${part}){1,2}d`, `a(?:${part}a)?`]) {
+      const source = `^(?:${body})+!$`;
+      assert.equal(analyzeRegex(source).risk, 'critical', source);
+    }
+  }
+});
+
+test('a part with one way to read nothing stays accepted', () => {
+  for (const source of ['^(?:(?:)a)+!$', '^(?:(?:|b)a)+!$', '^(?:a(?:b*|c))+!$', '^(?:(?:b{0,2})a)+!$', '^(?:(?:(?:|b){1}){1}a)+!$']) {
+    assert.equal(isSafeRegex(source), true, source);
+  }
+});
+
+test('many parts that read nothing in two ways are analyzed quickly', () => {
+  const start = performance.now();
+  assert.equal(isSafeRegex(`^(?:a${'(?:|)'.repeat(2000)}b)+!$`), false);
+  assert.ok(performance.now() - start < 2000);
+});
