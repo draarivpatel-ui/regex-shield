@@ -1,0 +1,54 @@
+[
+  {
+    "name": "a safe pattern without findings",
+    "args": ["^[a-z]+$"],
+    "exit": 0,
+    "safe": true,
+    "results": [{ "index": 0, "pattern": "^[a-z]+$", "risk": "safe", "findings": [] }]
+  },
+  {
+    "name": "a low finding below the threshold",
+    "args": [".+"],
+    "exit": 0,
+    "safe": true,
+    "results": [{ "index": 0, "pattern": ".+", "risk": "low", "findings": ["RS008 low"] }]
+  },
+  {
+    "name": "medium, high and critical findings",
+    "args": ["(a?){20}", ".*.*$", "(a+)+$"],
+    "exit": 1,
+    "safe": false,
+    "results": [
+      { "index": 0, "pattern": "(a?){20}", "risk": "medium", "findings": ["RS006 medium"] },
+      { "index": 1, "pattern": ".*.*$", "risk": "high", "findings": ["RS002 high"] },
+      { "index": 2, "pattern": "(a+)+$", "risk": "critical", "findings": ["RS001 critical"] }
+    ]
+  },
+  {
+    "name": "an invalid pattern alone",
+    "args": ["(a"],
+    "exit": 2,
+    "safe": false,
+    "results": [],
+    "parseErrors": [0]
+  },
+  {
+    "name": "an invalid pattern next to a safe one",
+    "args": ["^a$", "(a"],
+    "exit": 2,
+    "safe": false,
+    "results": [{ "index": 0, "pattern": "^a$", "risk": "safe", "findings": [] }],
+    "parseErrors": [1]
+  },
+  {
+    "name": "an invalid pattern between a safe and a dangerous one",
+    "args": ["^a$", "(a", "(a+)+$"],
+    "exit": 2,
+    "safe": false,
+    "results": [
+      { "index": 0, "pattern": "^a$", "risk": "safe", "findings": [] },
+      { "index": 2, "pattern": "(a+)+$", "risk": "critical", "findings": ["RS001 critical"] }
+    ],
+    "parseErrors": [1]
+  }
+]
