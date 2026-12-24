@@ -13,7 +13,8 @@ export type RuleId =
   | 'lookaround-in-quantifier'
   | 'nullable-quantifier-body'
   | 'multiple-unbounded-wildcards'
-  | 'broad-unbounded-quantifier';
+  | 'broad-unbounded-quantifier'
+  | 'ambiguous-loop';
 
 export interface FindingDetail {
   sampleChar?: string | null;
@@ -30,7 +31,7 @@ export interface FindingDetail {
 }
 
 export interface Finding {
-  /** Stable rule code, RS001 through RS008. */
+  /** Stable rule code, RS001 through RS009. */
   id: string;
   code: string;
   rule: RuleId;
@@ -134,6 +135,7 @@ export declare const RULES: Readonly<{
   NULLABLE_QUANTIFIER_BODY: 'nullable-quantifier-body';
   MULTIPLE_WILDCARDS: 'multiple-unbounded-wildcards';
   BROAD_UNBOUNDED: 'broad-unbounded-quantifier';
+  AMBIGUOUS_LOOP: 'ambiguous-loop';
 }>;
 
 export declare class RegexParseError extends Error {

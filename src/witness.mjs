@@ -27,7 +27,9 @@ const WT_RATIONALE = {
   'multiple-unbounded-wildcards':
     'A long run with no delimiter makes each unbounded scan retry the entire tail at every split point.',
   'broad-unbounded-quantifier':
-    'A long run over the broad set shows the per-position cost of the unanchored scan.'
+    'A long run over the broad set shows the per-position cost of the unanchored scan.',
+  'ambiguous-loop':
+    'Repeating a text that one loop can read in two ways doubles the number of readings with every copy.'
 };
 
 function wtCountFor(severity, unitLength) {

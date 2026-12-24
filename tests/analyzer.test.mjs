@@ -75,6 +75,7 @@ test('findings carry CWE metadata and stable identifiers', () => {
 
 test('RULES exposes every rule identifier', () => {
   assert.deepEqual(Object.keys(RULES).sort(), [
+    'AMBIGUOUS_LOOP',
     'BACKREFERENCE_IN_QUANTIFIER',
     'BROAD_UNBOUNDED',
     'LOOKAROUND_IN_QUANTIFIER',

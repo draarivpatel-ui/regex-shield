@@ -121,6 +121,7 @@ All findings map to CWE-1333, Inefficient Regular Expression Complexity.
 | RS006 | Quantifier body can match the empty string | `(?:a?)*$` | Quadratic |
 | RS007 | Chain of three or more unbounded wildcards | `.*.*.*$`, `.*a.*b.*c` | Cubic |
 | RS008 | Unanchored unbounded scan over a broad set | `.+`, `[^<]+` | Linear |
+| RS009 | Loop that can read the same text in more than one way | `^(?:\w+=\w*&?)*$`, `(?:ab?\|b)+$` | Exponential |
 
 RS008 is informational and only emitted when no stronger finding exists. The
 predicates treat `low` as safe by default, which keeps broad but linear scans
@@ -200,6 +201,8 @@ documented here so the boundary of the rule set is explicit rather than implied.
   whole code space, and without it the dot excludes all four line terminators.
 - A one character separator does not split a chain when both neighbouring scans
   can consume it: `.*a.*` is quadratic and `.*a.*b.*c` is cubic.
+- RS009 is an exact check, but only for loops with at most 64 character positions
+  and without an anchor, lookaround or backreference. Other loops get the shape rules only.
 - Patterns nested more than 500 groups deep are rejected with `RegexParseError`
   before the recursive parser can exhaust the stack. v-mode class set operators
   (`--`, `&&`, nested classes, `\q{...}`) are rejected the same way instead of

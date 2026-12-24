@@ -988,7 +988,8 @@ const RULES = Object.freeze({
   LOOKAROUND_IN_QUANTIFIER: 'lookaround-in-quantifier',
   NULLABLE_QUANTIFIER_BODY: 'nullable-quantifier-body',
   MULTIPLE_WILDCARDS: 'multiple-unbounded-wildcards',
-  BROAD_UNBOUNDED: 'broad-unbounded-quantifier'
+  BROAD_UNBOUNDED: 'broad-unbounded-quantifier',
+  AMBIGUOUS_LOOP: 'ambiguous-loop'
 });
 
 const AN_SEVERITY_WEIGHT = { critical: 70, high: 40, medium: 12, low: 4 };
@@ -1025,6 +1026,10 @@ const AN_RULE_META = {
   [RULES.BROAD_UNBOUNDED]: {
     code: 'RS008',
     title: 'Unanchored unbounded quantifier over a broad character class'
+  },
+  [RULES.AMBIGUOUS_LOOP]: {
+    code: 'RS009',
+    title: 'Loop can read the same text in more than one way'
   }
 };
 
@@ -1786,6 +1791,221 @@ function anCheckAlternationQuantifier(quantifier, add) {
   }
 }
 
+// Loops with more character positions than this are left to the other rules.
+const AN_MAX_POSITIONS = 64;
+
+// Number the character positions of a loop and record which position can follow
+// which (the Glushkov automaton). Returns null when the loop is too large or
+// holds an anchor, lookaround or backreference, whose effect is not modelled.
+function anBuildPositions(root) {
+  const sets = [];
+  const follow = [];
+  let twice = null;
+  // The same step from two loops, as in (?:c|b+)+, is two readings as well.
+  const link = (from, to) => {
+    for (const left of from) {
+      for (const right of to) {
+        if (follow[left].has(right)) twice = [left, right];
+        follow[left].add(right);
+      }
+    }
+  };
+  const empty = () => ({ nullable: true, first: [], last: [] });
+  const concat = (left, right) => {
+    link(left.last, right.first);
+    return {
+      nullable: left.nullable && right.nullable,
+      first: left.nullable ? left.first.concat(right.first) : left.first,
+      last: right.nullable ? left.last.concat(right.last) : right.last
+    };
+  };
+  const build = (node) => {
+    if (!node) return empty();
+    if (node.type === 'char' || node.type === 'class' || node.type === 'dot') {
+      if (sets.length === AN_MAX_POSITIONS) return null;
+      sets.push(node.type === 'char' ? anCharSet(node) : node.set);
+      follow.push(new Set());
+      return { nullable: false, first: [sets.length - 1], last: [sets.length - 1] };
+    }
+    if (node.type === 'group' && node.kind !== 'lookaround') return build(node.body);
+    if (node.type === 'sequence') {
+      let result = empty();
+      for (const element of node.elements) {
+        const next = build(element);
+        if (next === null) return null;
+        result = concat(result, next);
+      }
+      return result;
+    }
+    if (node.type === 'alternation') {
+      const result = { nullable: false, first: [], last: [] };
+      for (const option of node.options) {
+        const next = build(option);
+        if (next === null) return null;
+        result.nullable = result.nullable || next.nullable;
+        result.first.push(...next.first);
+        result.last.push(...next.last);
+      }
+      return result;
+    }
+    if (node.type === 'quantifier') {
+      // x{0,3} is (?:x(?:x(?:x)?)?)?, so a copy only follows the one before it.
+      let taken = empty();
+      let nullable = node.min === 0;
+      const last = new Set();
+      const copies = node.max === Infinity ? Math.max(node.min, 1) : node.max;
+      for (let copy = 1; copy <= copies; copy += 1) {
+        const before = sets.length;
+        const next = build(node.body);
+        if (next === null) return null;
+        if (node.max === Infinity && copy === copies) link(next.last, next.first);
+        taken = concat(taken, next);
+        if (copy >= node.min) {
+          nullable = nullable || taken.nullable;
+          taken.last.forEach((position) => last.add(position));
+        }
+        if (sets.length === before) return { nullable: true, first: [], last: [] };
+      }
+      return { nullable, first: taken.first, last: [...last] };
+    }
+    return null;
+  };
+  return build(root) === null ? null : { sets, twice, follow: follow.map((set) => [...set]) };
+}
+
+// A loop is exponentially ambiguous exactly when some text leads from one
+// position back to itself along two different paths. In the graph of position
+// pairs reading the same text, that is a cycle through a pair (p, p) and a pair
+// (q, r) with q and r different. Returns such a text, or null.
+function anAmbiguousText(loop) {
+  const automaton = anBuildPositions(loop);
+  if (automaton === null) return null;
+  const { sets, follow, twice } = automaton;
+  const count = sets.length;
+  const shared = sets.map((left) => sets.map((right) => {
+    const both = left.intersect(right);
+    return both.isEmpty ? null : both;
+  }));
+  const successors = (pair) => {
+    const out = [];
+    for (const left of follow[Math.floor(pair / count)]) {
+      for (const right of follow[pair % count]) {
+        if (shared[left][right] !== null) out.push(left * count + right);
+      }
+    }
+    return out;
+  };
+  // Shortest walk from one pair to another.
+  const walk = (from, to) => {
+    const previous = new Map([[from, -1]]);
+    const queue = [from];
+    for (let head = 0; head < queue.length; head += 1) {
+      for (const next of successors(queue[head])) {
+        if (next === to) {
+          const path = [next];
+          for (let pair = queue[head]; pair !== from; pair = previous.get(pair)) path.push(pair);
+          return path.reverse();
+        }
+        if (!previous.has(next)) {
+          previous.set(next, queue[head]);
+          queue.push(next);
+        }
+      }
+    }
+    return null;
+  };
+  const textOf = (path) => path
+    .map((step) => String.fromCodePoint(shared[Math.floor(step / count)][step % count].sampleCodePoint()))
+    .join('');
+  if (twice !== null) {
+    const [from, to] = twice.map((position) => position * count + position);
+    if (from === to) return textOf([to]);
+    const back = walk(to, from);
+    if (back !== null) return textOf([to, ...back]);
+  }
+  const component = anComponents(count * count, count, successors);
+  const diagonal = new Map();
+  for (let position = 0; position < count; position += 1) {
+    const pair = position * count + position;
+    if (component[pair] !== -1) diagonal.set(component[pair], pair);
+  }
+  for (let pair = 0; pair < component.length; pair += 1) {
+    if (pair % count === Math.floor(pair / count) || !diagonal.has(component[pair])) continue;
+    const start = diagonal.get(component[pair]);
+    return textOf(walk(start, pair).concat(walk(pair, start)));
+  }
+  return null;
+}
+
+// Strongly connected components (Tarjan, without recursion) of the pairs that
+// can be reached from a pair (p, p). Other pairs keep the component -1.
+function anComponents(size, count, successors) {
+  const component = new Array(size).fill(-1);
+  const order = new Array(size).fill(-1);
+  const low = new Array(size).fill(0);
+  const open = [];
+  let clock = 0;
+  for (let position = 0; position < count; position += 1) {
+    const root = position * count + position;
+    if (order[root] !== -1) continue;
+    const frames = [];
+    const enter = (pair) => {
+      order[pair] = low[pair] = clock;
+      clock += 1;
+      open.push(pair);
+      frames.push({ pair, next: successors(pair), at: 0 });
+    };
+    enter(root);
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1];
+      if (frame.at < frame.next.length) {
+        const next = frame.next[frame.at];
+        frame.at += 1;
+        if (order[next] === -1) enter(next);
+        else if (component[next] === -1) low[frame.pair] = Math.min(low[frame.pair], order[next]);
+        continue;
+      }
+      frames.pop();
+      if (frames.length > 0) {
+        const parent = frames[frames.length - 1].pair;
+        low[parent] = Math.min(low[parent], low[frame.pair]);
+      }
+      if (low[frame.pair] === order[frame.pair]) {
+        let pair;
+        do {
+          pair = open.pop();
+          component[pair] = frame.pair;
+        } while (pair !== frame.pair);
+      }
+    }
+  }
+  return component;
+}
+
+function anCheckAmbiguousLoop(quantifier, add) {
+  const text = anAmbiguousText(quantifier);
+  if (text === null) return false;
+  add({
+    rule: RULES.AMBIGUOUS_LOOP,
+    severity: 'critical',
+    complexity: 'exponential',
+    index: quantifier.index,
+    title: AN_RULE_META[RULES.AMBIGUOUS_LOOP].title,
+    message:
+      `The loop quantified with "${anDescribeBounds(quantifier)}" can read ${JSON.stringify(text)} in more ` +
+      'than one way and be at the same place afterwards.',
+    explanation:
+      'An optional or repeated part at the edge of the group matches the same characters as the start of the ' +
+      'next iteration. The engine cannot tell where an iteration ends, and every repetition of that text ' +
+      'multiplies the number of readings it retries when the rest of the pattern does not match.',
+    remediation:
+      'Make the separator between two iterations required, for example "a(?:,a)*" in place of "(?:a,?)+", or ' +
+      'move the optional part out of the loop.',
+    detail: { repeatUnit: text, terminator: anPickTerminator([anConsumedSet(quantifier.body)]) }
+  });
+  return true;
+}
+
 function anCheckBackreference(node, ctx, add) {
   if (ctx.quantifiers.length === 0) return;
   const owner = ctx.quantifiers[ctx.quantifiers.length - 1];
@@ -2080,6 +2300,18 @@ function analyzeRegex(input, options) {
 
   visit(ast.body, { quantifiers: [], lookarounds: 0 });
 
+  // The exact loop check only runs when no other rule found an exponential shape.
+  if (!findings.some((finding) => finding.complexity === 'exponential')) {
+    const visitLoops = (node) => {
+      if (!node) return;
+      if (node.type === 'quantifier' && node.max === Infinity && anCheckAmbiguousLoop(node, add)) return;
+      if (node.type === 'quantifier' || node.type === 'group') visitLoops(node.body);
+      else if (node.type === 'sequence') node.elements.forEach(visitLoops);
+      else if (node.type === 'alternation') node.options.forEach(visitLoops);
+    };
+    visitLoops(ast.body);
+  }
+
   if (anOwn(opts, 'includeBroad') !== false) {
     const broad = [];
     const collectBroad = (node) => {
@@ -2235,7 +2467,9 @@ const WT_RATIONALE = {
   'multiple-unbounded-wildcards':
     'A long run with no delimiter makes each unbounded scan retry the entire tail at every split point.',
   'broad-unbounded-quantifier':
-    'A long run over the broad set shows the per-position cost of the unanchored scan.'
+    'A long run over the broad set shows the per-position cost of the unanchored scan.',
+  'ambiguous-loop':
+    'Repeating a text that one loop can read in two ways doubles the number of readings with every copy.'
 };
 
 function wtCountFor(severity, unitLength) {
