@@ -83,7 +83,8 @@ test('RULES exposes every rule identifier', () => {
     'NESTED_QUANTIFIER',
     'NULLABLE_QUANTIFIER_BODY',
     'OVERLAPPING_ADJACENT',
-    'OVERLAPPING_ALTERNATION'
+    'OVERLAPPING_ALTERNATION',
+    'UNCHECKED_LOOP'
   ]);
   assert.equal(VERSION, '1.0.0');
 });
@@ -296,7 +297,9 @@ test('a backreference outside a loop is not reported', () => {
 
 test('an unbounded lookahead inside a loop is high', () => {
   const result = analyzeRegex('(?:(?=a+)\\w)+$');
-  assert.deepEqual(codes(result), ['RS005']);
+  // The shape rule reports the lookaround, and the exact loop check says it
+  // cannot run on a loop that holds a lookaround.
+  assert.deepEqual(codes(result), ['RS005', 'RS010']);
   assert.equal(result.findings[0].severity, 'high');
 });
 
@@ -308,9 +311,15 @@ test('a lookbehind inside a loop is high', () => {
   assert.equal(analyzeRegex('(?:(?<=a+)\\w)+$').risk, 'high');
 });
 
-test('a bounded lookaround inside a loop is only medium', () => {
+test('a bounded lookaround inside a loop is not checked exactly', () => {
   const result = analyzeRegex('(?:(?=a{2})\\w)+$');
-  assert.deepEqual(result.findings, []);
+  // No shape rule fires for a bounded lookaround, so without the unchecked
+  // loop finding this pattern would look fully verified.
+  assert.deepEqual(codes(result), ['RS010']);
+  assert.equal(result.findings[0].severity, 'low');
+  assert.equal(result.risk, 'low');
+  assert.equal(result.safe, true);
+  assert.equal(isSafeRegex('(?:(?=a{2})\\w)+$'), true);
 });
 
 test('a quantified lookaround is reported when it scans unbounded text', () => {

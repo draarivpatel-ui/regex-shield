@@ -21,7 +21,8 @@ export const RULES = Object.freeze({
   NULLABLE_QUANTIFIER_BODY: 'nullable-quantifier-body',
   MULTIPLE_WILDCARDS: 'multiple-unbounded-wildcards',
   BROAD_UNBOUNDED: 'broad-unbounded-quantifier',
-  AMBIGUOUS_LOOP: 'ambiguous-loop'
+  AMBIGUOUS_LOOP: 'ambiguous-loop',
+  UNCHECKED_LOOP: 'unchecked-loop'
 });
 
 const AN_SEVERITY_WEIGHT = { critical: 70, high: 40, medium: 12, low: 4 };
@@ -62,6 +63,10 @@ const AN_RULE_META = {
   [RULES.AMBIGUOUS_LOOP]: {
     code: 'RS009',
     title: 'Loop can read the same text in more than one way'
+  },
+  [RULES.UNCHECKED_LOOP]: {
+    code: 'RS010',
+    title: 'Loop could not be checked'
   }
 };
 
@@ -881,16 +886,29 @@ function anBuildPositions(root) {
       return result;
     }
     if (node.type === 'quantifier') {
+      if (node.max === Infinity) {
+        // An unbounded loop is one body whose last positions link back to its
+        // first, whatever the minimum count: x{2,} is xx*, and the starred
+        // part is the same loop as in x+. Building min copies instead would
+        // multiply the position count by min, push large bodies over the
+        // position cap and silently skip the check.
+        const next = build(node.body);
+        if (next === null) return null;
+        link(next.last, next.first);
+        return {
+          nullable: node.min === 0 || next.nullable,
+          first: next.first,
+          last: next.last
+        };
+      }
       // x{0,3} is (?:x(?:x(?:x)?)?)?, so a copy only follows the one before it.
       let taken = empty();
       let nullable = node.min === 0;
       const last = new Set();
-      const copies = node.max === Infinity ? Math.max(node.min, 1) : node.max;
-      for (let copy = 1; copy <= copies; copy += 1) {
+      for (let copy = 1; copy <= node.max; copy += 1) {
         const before = sets.length;
         const next = build(node.body);
         if (next === null) return null;
-        if (node.max === Infinity && copy === copies) link(next.last, next.first);
         taken = concat(taken, next);
         if (copy >= node.min) {
           nullable = nullable || taken.nullable;
@@ -905,16 +923,35 @@ function anBuildPositions(root) {
   return build(root) === null ? null : { sets, twice, follow: follow.map((set) => [...set]) };
 }
 
+// Thrown when the loop analysis has consumed its work budget for one pattern.
+// Identity compared, so it is never confused with a real error.
+const AN_BUDGET_EXHAUSTED = new Error('loop analysis work budget exhausted');
+
+// Total pair graph work one analyzeRegex call may spend on the exact loop
+// check, in pair cells, generated follow edges and a fixed charge per loop.
+// A dense 64 position loop costs about 4.3 million units, so the budget lets a
+// few maximum size loops finish and then stops, instead of letting thousands
+// of loops multiply the cost.
+const AN_LOOP_WORK_BUDGET = 16000000;
+
+// Fixed charge per analysed loop, approximating the cost of setting up its
+// pair graph. It keeps a pattern with very many small loops inside the budget.
+const AN_LOOP_BASE_CHARGE = 512;
+
 // A loop is exponentially ambiguous exactly when some text leads from one
 // position back to itself along two different paths. In the graph of position
 // pairs reading the same text, that is a cycle through a pair (p, p) and a pair
 // (q, r) with q and r different. Returns such a text, or null.
-function anAmbiguousText(loop) {
-  const automaton = anBuildPositions(loop);
-  if (automaton === null) return null;
+function anAmbiguousText(automaton, budget) {
   const { sets, follow, twice } = automaton;
+  const charge = (units) => {
+    budget.used += units;
+    if (budget.used > budget.limit) throw AN_BUDGET_EXHAUSTED;
+  };
+  charge(AN_LOOP_BASE_CHARGE);
   const count = sets.length;
   const shared = sets.map((left) => sets.map((right) => {
+    charge(1);
     const both = left.intersect(right);
     return both.isEmpty ? null : both;
   }));
@@ -925,6 +962,7 @@ function anAmbiguousText(loop) {
         if (shared[left][right] !== null) out.push(left * count + right);
       }
     }
+    charge(out.length);
     return out;
   };
   // Shortest walk from one pair to another.
@@ -1014,8 +1052,59 @@ function anComponents(size, count, successors) {
   return component;
 }
 
-function anCheckAmbiguousLoop(quantifier, add) {
-  const text = anAmbiguousText(quantifier);
+function anCheckAmbiguousLoop(quantifier, add, budget) {
+  const automaton = anBuildPositions(quantifier);
+  if (automaton === null) {
+    // The loop has more character positions than the check handles, or it
+    // holds an anchor, lookaround or backreference, whose effect is not
+    // modelled. Report that the loop was not checked instead of letting the
+    // pattern look verified.
+    add({
+      rule: RULES.UNCHECKED_LOOP,
+      severity: 'low',
+      complexity: 'unknown',
+      index: quantifier.index,
+      title: AN_RULE_META[RULES.UNCHECKED_LOOP].title,
+      message:
+        `The loop quantified with "${anDescribeBounds(quantifier)}" was not checked: it has more than ` +
+        `${AN_MAX_POSITIONS} character positions or contains an anchor, lookaround or backreference.`,
+      explanation:
+        'The exact loop check only models plain character positions. Loops beyond that limit or with zero ' +
+        'width or backreference constructs inside are left to the shape rules, so a clean result for this ' +
+        'loop is not a proof that it is safe.',
+      remediation:
+        'Simplify the loop so the exact check can run on it, or review the loop by hand and bound the input ' +
+        'length before matching.',
+      detail: { bounds: anDescribeBounds(quantifier) }
+    });
+    return false;
+  }
+  let text;
+  try {
+    text = anAmbiguousText(automaton, budget);
+  } catch (error) {
+    if (error !== AN_BUDGET_EXHAUSTED) throw error;
+    // The pattern spent its whole work budget on the loops seen so far. Stop
+    // here and say so, rather than silently returning a clean result.
+    budget.exhausted = true;
+    add({
+      rule: RULES.UNCHECKED_LOOP,
+      severity: 'medium',
+      complexity: 'unknown',
+      index: quantifier.index,
+      title: AN_RULE_META[RULES.UNCHECKED_LOOP].title,
+      message:
+        'The loop analysis work budget was used up, so this loop and any later loops were not checked.',
+      explanation:
+        'The exact loop check has a global work budget per pattern so that a pattern with very many loops ' +
+        'cannot occupy the analyzer itself. When the budget runs out the remaining loops are not checked, ' +
+        'and the result says so instead of looking clean.',
+      remediation:
+        'Split the pattern into smaller pieces that are checked separately, or review the loops by hand.',
+      detail: { bounds: anDescribeBounds(quantifier) }
+    });
+    return false;
+  }
   if (text === null) return false;
   add({
     rule: RULES.AMBIGUOUS_LOOP,
@@ -1334,9 +1423,10 @@ export function analyzeRegex(input, options) {
 
   // The exact loop check only runs when no other rule found an exponential shape.
   if (!findings.some((finding) => finding.complexity === 'exponential')) {
+    const budget = { used: 0, limit: AN_LOOP_WORK_BUDGET, exhausted: false };
     const visitLoops = (node) => {
-      if (!node) return;
-      if (node.type === 'quantifier' && node.max === Infinity && anCheckAmbiguousLoop(node, add)) return;
+      if (!node || budget.exhausted) return;
+      if (node.type === 'quantifier' && node.max === Infinity && anCheckAmbiguousLoop(node, add, budget)) return;
       if (node.type === 'quantifier' || node.type === 'group') visitLoops(node.body);
       else if (node.type === 'sequence') node.elements.forEach(visitLoops);
       else if (node.type === 'alternation') node.options.forEach(visitLoops);

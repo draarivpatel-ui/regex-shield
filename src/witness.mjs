@@ -29,7 +29,10 @@ const WT_RATIONALE = {
   'broad-unbounded-quantifier':
     'A long run over the broad set shows the per-position cost of the unanchored scan.',
   'ambiguous-loop':
-    'Repeating a text that one loop can read in two ways doubles the number of readings with every copy.'
+    'Repeating a text that one loop can read in two ways doubles the number of readings with every copy.',
+  'unchecked-loop':
+    'The loop was not checked exactly, so no attack string is known. This input only repeats the shape ' +
+    'of the repeated unit and says nothing about its cost.'
 };
 
 function wtCountFor(severity, unitLength) {
