@@ -75,6 +75,7 @@ test('findings carry CWE metadata and stable identifiers', () => {
 
 test('RULES exposes every rule identifier', () => {
   assert.deepEqual(Object.keys(RULES).sort(), [
+    'AMBIGUOUS_LOOP',
     'BACKREFERENCE_IN_QUANTIFIER',
     'BROAD_UNBOUNDED',
     'LOOKAROUND_IN_QUANTIFIER',
@@ -82,9 +83,10 @@ test('RULES exposes every rule identifier', () => {
     'NESTED_QUANTIFIER',
     'NULLABLE_QUANTIFIER_BODY',
     'OVERLAPPING_ADJACENT',
-    'OVERLAPPING_ALTERNATION'
+    'OVERLAPPING_ALTERNATION',
+    'UNCHECKED_LOOP'
   ]);
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.1.0');
 });
 
 // ---------------------------------------------------------------------------
@@ -307,9 +309,10 @@ test('a lookbehind inside a loop is high', () => {
   assert.equal(analyzeRegex('(?:(?<=a+)\\w)+$').risk, 'high');
 });
 
-test('a bounded lookaround inside a loop is only medium', () => {
-  const result = analyzeRegex('(?:(?=a{2})\\w)+$');
-  assert.deepEqual(result.findings, []);
+test('a bounded lookaround inside a loop with one reading is safe', () => {
+  assert.deepEqual(codes(analyzeRegex('(?:(?=a{2})\\w)+$')), []);
+  assert.equal(isSafeRegex('(?:(?=a{2})\\w)+$'), true);
+  assert.equal(isSafeRegex('(?:\\w\\w?(?=a{2}))+$'), false);
 });
 
 test('a quantified lookaround is reported when it scans unbounded text', () => {

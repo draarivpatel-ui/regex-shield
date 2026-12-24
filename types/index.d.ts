@@ -3,7 +3,7 @@
 
 export type RiskLevel = 'safe' | 'low' | 'medium' | 'high' | 'critical';
 
-export type ComplexityClass = 'linear' | 'quadratic' | 'cubic' | 'exponential';
+export type ComplexityClass = 'linear' | 'quadratic' | 'cubic' | 'exponential' | 'unknown';
 
 export type RuleId =
   | 'nested-quantifier'
@@ -13,7 +13,9 @@ export type RuleId =
   | 'lookaround-in-quantifier'
   | 'nullable-quantifier-body'
   | 'multiple-unbounded-wildcards'
-  | 'broad-unbounded-quantifier';
+  | 'broad-unbounded-quantifier'
+  | 'ambiguous-loop'
+  | 'unchecked-loop';
 
 export interface FindingDetail {
   sampleChar?: string | null;
@@ -30,7 +32,7 @@ export interface FindingDetail {
 }
 
 export interface Finding {
-  /** Stable rule code, RS001 through RS008. */
+  /** Stable rule code, RS001 through RS010. */
   id: string;
   code: string;
   rule: RuleId;
@@ -134,6 +136,8 @@ export declare const RULES: Readonly<{
   NULLABLE_QUANTIFIER_BODY: 'nullable-quantifier-body';
   MULTIPLE_WILDCARDS: 'multiple-unbounded-wildcards';
   BROAD_UNBOUNDED: 'broad-unbounded-quantifier';
+  AMBIGUOUS_LOOP: 'ambiguous-loop';
+  UNCHECKED_LOOP: 'unchecked-loop';
 }>;
 
 export declare class RegexParseError extends Error {
