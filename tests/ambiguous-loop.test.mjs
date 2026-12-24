@@ -193,3 +193,21 @@ test('a nested minimum count is kept exactly', () => {
   const unsafe = analyzeRegex('^(?:c{2,}a{1,3}(?:c{1,2}[ab]{3,})*)*$', { witnesses: false });
   assert.ok(unsafe.findings.some((entry) => entry.code === 'RS009'));
 });
+
+test('a loop that passes nothing in two ways is refused behind an exact {1} as well', () => {
+  const checks = ['(?=a)', '(?<=c)', '(?!c)', '\\B'];
+  const pairs = checks.flatMap((check) => [
+    [`(?:${check}){1}`, `(?:${check}){1}`],
+    [`(?:${check}){1}?`, check],
+    [`(?:(?:${check}){1}){1}`, '']
+  ]);
+  for (const [left, right] of pairs) {
+    const source = `^(?:(?:${left}|${right})a)+!$`;
+    const result = analyzeRegex(source);
+    assert.equal(result.safe, false, source);
+    assert.deepEqual(result.findings.map((finding) => finding.code), ['RS010'], source);
+    assert.equal(isSafeRegex(source), false, source);
+  }
+  assert.equal(isSafeRegex('^(?:(?:(?=a)){1}a)+!$'), true);
+  assert.equal(isSafeRegex('^(?:(?:(?=a)a){1}|b)+!$'), true);
+});

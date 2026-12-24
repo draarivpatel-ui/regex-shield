@@ -1890,22 +1890,25 @@ function anBuildPositions(root) {
       // x{0,3} is (?:x(?:x(?:x)?)?)?, so a copy only follows the one before it.
       let taken = empty();
       let nullable = node.min === 0;
+      let asserts = false;
       const last = new Set();
       const copies = node.max === Infinity ? Math.max(node.min, 1) : node.max;
       for (let copy = 1; copy <= copies; copy += 1) {
         const before = sets.length;
         const next = build(node.body);
         if (next === null) return null;
+        // x{1} passes nothing in one way, but the parts around it have to know.
         if (passes(next) && (node.min !== 1 || node.max !== 1)) unsure = true;
+        asserts ||= passes(next);
         if (node.max === Infinity && copy === copies) link(next.last, next.first);
         taken = concat(taken, next);
         if (copy >= node.min) {
           nullable = nullable || taken.nullable;
           taken.last.forEach((position) => last.add(position));
         }
-        if (sets.length === before) return { nullable: true, first: [], last: [] };
+        if (sets.length === before) return { nullable: true, first: [], last: [], asserts };
       }
-      return { nullable, first: taken.first, last: [...last] };
+      return { nullable, first: taken.first, last: [...last], asserts };
     }
     return null;
   };
