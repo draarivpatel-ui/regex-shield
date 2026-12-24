@@ -1854,12 +1854,13 @@ function anBuildPositions(root) {
       return result;
     }
     if (node.type === 'quantifier') {
-      if (node.max === Infinity) {
-        // An unbounded loop is one body whose last positions link back to its
-        // first, whatever the minimum count: x{2,} is xx*, and the starred
-        // part is the same loop as in x+. Building min copies instead would
-        // multiply the position count by min, push large bodies over the
-        // position cap and silently skip the check.
+      if (node === root && node.max === Infinity) {
+        // The loop under test is one body whose last positions link back to
+        // its first, whatever the minimum count: x{2,} is xx*, and only the
+        // starred part can repeat for ever. Copying the body min times would
+        // push large bodies over the position cap. Inside a larger loop the
+        // minimum does matter, (?:a{2,}b|ab)+ reads "ab" in one way only, so
+        // a nested quantifier gets its copies below.
         const next = build(node.body);
         if (next === null) return null;
         link(next.last, next.first);
@@ -1873,10 +1874,12 @@ function anBuildPositions(root) {
       let taken = empty();
       let nullable = node.min === 0;
       const last = new Set();
-      for (let copy = 1; copy <= node.max; copy += 1) {
+      const copies = node.max === Infinity ? Math.max(node.min, 1) : node.max;
+      for (let copy = 1; copy <= copies; copy += 1) {
         const before = sets.length;
         const next = build(node.body);
         if (next === null) return null;
+        if (node.max === Infinity && copy === copies) link(next.last, next.first);
         taken = concat(taken, next);
         if (copy >= node.min) {
           nullable = nullable || taken.nullable;

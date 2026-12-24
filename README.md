@@ -205,9 +205,8 @@ documented here so the boundary of the rule set is explicit rather than implied.
 - A one character separator does not split a chain when both neighbouring scans
   can consume it: `.*a.*` is quadratic and `.*a.*b.*c` is cubic.
 - RS009 is an exact check, but only for loops with at most 64 character positions
-  and without an anchor, lookaround or backreference. An unbounded quantifier is
-  checked as one loop whatever its minimum count, so `{2,}` and `{3,}` are held
-  to the same check as `+`. A loop the check cannot run on gets an RS010 finding
+  and without an anchor, lookaround or backreference. A loop is held to
+  the same check whatever its minimum count, so `(...){2,}` is checked like `(...)+`. A loop the check cannot run on gets an RS010 finding
   at low severity instead of looking verified; the predicates still treat that
   as safe, so read the findings list, not only the verdict.
 - The exact loop check spends a global work budget per pattern (16 million pair
@@ -221,7 +220,7 @@ documented here so the boundary of the rule set is explicit rather than implied.
 
 ## Tests
 
-The suite has 303 deterministic tests and runs on the built in Node test runner:
+The suite has 304 deterministic tests and runs on the built in Node test runner:
 
 ```
 npm test
