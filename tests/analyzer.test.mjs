@@ -297,9 +297,7 @@ test('a backreference outside a loop is not reported', () => {
 
 test('an unbounded lookahead inside a loop is high', () => {
   const result = analyzeRegex('(?:(?=a+)\\w)+$');
-  // The shape rule reports the lookaround, and the exact loop check says it
-  // cannot run on a loop that holds a lookaround.
-  assert.deepEqual(codes(result), ['RS005', 'RS010']);
+  assert.deepEqual(codes(result), ['RS005']);
   assert.equal(result.findings[0].severity, 'high');
 });
 
@@ -311,15 +309,10 @@ test('a lookbehind inside a loop is high', () => {
   assert.equal(analyzeRegex('(?:(?<=a+)\\w)+$').risk, 'high');
 });
 
-test('a bounded lookaround inside a loop is not checked exactly', () => {
-  const result = analyzeRegex('(?:(?=a{2})\\w)+$');
-  // No shape rule fires for a bounded lookaround, so without the unchecked
-  // loop finding this pattern would look fully verified.
-  assert.deepEqual(codes(result), ['RS010']);
-  assert.equal(result.findings[0].severity, 'low');
-  assert.equal(result.risk, 'low');
-  assert.equal(result.safe, true);
+test('a bounded lookaround inside a loop with one reading is safe', () => {
+  assert.deepEqual(codes(analyzeRegex('(?:(?=a{2})\\w)+$')), []);
   assert.equal(isSafeRegex('(?:(?=a{2})\\w)+$'), true);
+  assert.equal(isSafeRegex('(?:\\w\\w?(?=a{2}))+$'), false);
 });
 
 test('a quantified lookaround is reported when it scans unbounded text', () => {

@@ -833,11 +833,19 @@ const AN_MAX_POSITIONS = 64;
 
 // Number the character positions of a loop and record which position can follow
 // which (the Glushkov automaton). Returns null when the loop is too large or
-// holds an anchor, lookaround or backreference, whose effect is not modelled.
+// holds a backreference, whose effect is not modelled.
+//
+// An anchor or lookaround reads nothing and can only rule readings out, so it
+// is left out here. A loop with one reading per text without them has at most
+// one with them. `loose` says that some were left out, so a second reading may
+// be ruled out in the real pattern. `unsure` says that nothing can be passed in
+// two ways, as in (?:(?=a)|(?=b))c, which positions do not show.
 function anBuildPositions(root) {
   const sets = [];
   const follow = [];
   let twice = null;
+  let loose = false;
+  let unsure = false;
   // The same step from two loops, as in (?:c|b+)+, is two readings as well.
   const link = (from, to) => {
     for (const left of from) {
@@ -856,29 +864,37 @@ function anBuildPositions(root) {
       last: right.nullable ? left.last.concat(right.last) : right.last
     };
   };
+  // True when leaving out an assertion made this part able to read nothing.
+  const passes = (part) => part.nullable && part.asserts === true;
   const build = (node) => {
     if (!node) return empty();
+    if (node.type === 'anchor' || (node.type === 'group' && node.kind === 'lookaround')) {
+      loose = true;
+      return { ...empty(), asserts: true };
+    }
     if (node.type === 'char' || node.type === 'class' || node.type === 'dot') {
       if (sets.length === AN_MAX_POSITIONS) return null;
       sets.push(node.type === 'char' ? anCharSet(node) : node.set);
       follow.push(new Set());
       return { nullable: false, first: [sets.length - 1], last: [sets.length - 1] };
     }
-    if (node.type === 'group' && node.kind !== 'lookaround') return build(node.body);
+    if (node.type === 'group') return build(node.body);
     if (node.type === 'sequence') {
       let result = empty();
       for (const element of node.elements) {
         const next = build(element);
         if (next === null) return null;
-        result = concat(result, next);
+        result = { ...concat(result, next), asserts: result.asserts === true || next.asserts === true };
       }
       return result;
     }
     if (node.type === 'alternation') {
-      const result = { nullable: false, first: [], last: [] };
+      const result = { nullable: false, first: [], last: [], asserts: false };
       for (const option of node.options) {
         const next = build(option);
         if (next === null) return null;
+        if (result.nullable && next.nullable && (passes(result) || passes(next))) unsure = true;
+        result.asserts ||= passes(next);
         result.nullable = result.nullable || next.nullable;
         result.first.push(...next.first);
         result.last.push(...next.last);
@@ -896,6 +912,7 @@ function anBuildPositions(root) {
         const next = build(node.body);
         if (next === null) return null;
         link(next.last, next.first);
+        if (passes(next)) unsure = true;
         return {
           nullable: node.min === 0 || next.nullable,
           first: next.first,
@@ -911,6 +928,7 @@ function anBuildPositions(root) {
         const before = sets.length;
         const next = build(node.body);
         if (next === null) return null;
+        if (passes(next) && (node.min !== 1 || node.max !== 1)) unsure = true;
         if (node.max === Infinity && copy === copies) link(next.last, next.first);
         taken = concat(taken, next);
         if (copy >= node.min) {
@@ -923,7 +941,7 @@ function anBuildPositions(root) {
     }
     return null;
   };
-  return build(root) === null ? null : { sets, twice, follow: follow.map((set) => [...set]) };
+  return build(root) === null ? null : { sets, twice, loose, unsure, follow: follow.map((set) => [...set]) };
 }
 
 // Thrown when the loop analysis has consumed its work budget for one pattern.
@@ -1055,31 +1073,33 @@ function anComponents(size, count, successors) {
   return component;
 }
 
+function anUncheckedLoop(quantifier, message, explanation, remediation) {
+  return {
+    rule: RULES.UNCHECKED_LOOP,
+    severity: 'medium',
+    complexity: 'unknown',
+    index: quantifier.index,
+    title: AN_RULE_META[RULES.UNCHECKED_LOOP].title,
+    message,
+    explanation,
+    remediation,
+    detail: { bounds: anDescribeBounds(quantifier) }
+  };
+}
+
 function anCheckAmbiguousLoop(quantifier, add, budget) {
   const automaton = anBuildPositions(quantifier);
   if (automaton === null) {
-    // The loop has more character positions than the check handles, or it
-    // holds an anchor, lookaround or backreference, whose effect is not
-    // modelled. Report that the loop was not checked instead of letting the
-    // pattern look verified.
-    add({
-      rule: RULES.UNCHECKED_LOOP,
-      severity: 'low',
-      complexity: 'unknown',
-      index: quantifier.index,
-      title: AN_RULE_META[RULES.UNCHECKED_LOOP].title,
-      message:
-        `The loop quantified with "${anDescribeBounds(quantifier)}" was not checked: it has more than ` +
-        `${AN_MAX_POSITIONS} character positions or contains an anchor, lookaround or backreference.`,
-      explanation:
-        'The exact loop check only models plain character positions. Loops beyond that limit or with zero ' +
-        'width or backreference constructs inside are left to the shape rules, so a clean result for this ' +
-        'loop is not a proof that it is safe.',
-      remediation:
-        'Simplify the loop so the exact check can run on it, or review the loop by hand and bound the input ' +
-        'length before matching.',
-      detail: { bounds: anDescribeBounds(quantifier) }
-    });
+    add(anUncheckedLoop(
+      quantifier,
+      `The loop quantified with "${anDescribeBounds(quantifier)}" was not checked: it has more than ` +
+        `${AN_MAX_POSITIONS} character positions or contains a backreference.`,
+      'The exact loop check only models plain character positions. Loops beyond that limit or with a ' +
+        'backreference inside are left to the shape rules, so a clean result for this loop is not a proof ' +
+        'that it is safe.',
+      'Simplify the loop so the exact check can run on it, or review the loop by hand and bound the input ' +
+        'length before matching.'
+    ));
     return false;
   }
   let text;
@@ -1090,22 +1110,27 @@ function anCheckAmbiguousLoop(quantifier, add, budget) {
     // The pattern spent its whole work budget on the loops seen so far. Stop
     // here and say so, rather than silently returning a clean result.
     budget.exhausted = true;
-    add({
-      rule: RULES.UNCHECKED_LOOP,
-      severity: 'medium',
-      complexity: 'unknown',
-      index: quantifier.index,
-      title: AN_RULE_META[RULES.UNCHECKED_LOOP].title,
-      message:
-        'The loop analysis work budget was used up, so this loop and any later loops were not checked.',
-      explanation:
-        'The exact loop check has a global work budget per pattern so that a pattern with very many loops ' +
+    add(anUncheckedLoop(
+      quantifier,
+      'The loop analysis work budget was used up, so this loop and any later loops were not checked.',
+      'The exact loop check has a global work budget per pattern so that a pattern with very many loops ' +
         'cannot occupy the analyzer itself. When the budget runs out the remaining loops are not checked, ' +
         'and the result says so instead of looking clean.',
-      remediation:
-        'Split the pattern into smaller pieces that are checked separately, or review the loops by hand.',
-      detail: { bounds: anDescribeBounds(quantifier) }
-    });
+      'Split the pattern into smaller pieces that are checked separately, or review the loops by hand.'
+    ));
+    return false;
+  }
+  if (automaton.unsure || (text !== null && automaton.loose)) {
+    add(anUncheckedLoop(
+      quantifier,
+      `The loop quantified with "${anDescribeBounds(quantifier)}" may read ` +
+        `${text === null ? 'the same text' : JSON.stringify(text)} in more than one way: that depends on an ` +
+        'anchor or lookaround inside it, which was not checked.',
+      'An anchor or lookaround can rule a second reading out, and then the loop is safe. The check does not ' +
+        'follow what it tests, so it cannot say. If both readings are possible, the time doubles with every repetition.',
+      'Write the loop so that each text has one reading without the anchor or lookaround, or review it by ' +
+        'hand and bound the input length before matching.'
+    ));
     return false;
   }
   if (text === null) return false;
@@ -1347,7 +1372,8 @@ function anRisk(findings) {
 }
 
 function anWorstCase(findings) {
-  const order = ['linear', 'quadratic', 'cubic', 'exponential'];
+  // An unchecked loop can be anything, so only a known exponential one is worse.
+  const order = ['linear', 'quadratic', 'cubic', 'unknown', 'exponential'];
   let worst = 'linear';
   for (const finding of findings) {
     if (order.indexOf(finding.complexity) > order.indexOf(worst)) worst = finding.complexity;

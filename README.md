@@ -122,13 +122,12 @@ All findings map to CWE-1333, Inefficient Regular Expression Complexity.
 | RS007 | Chain of three or more unbounded wildcards | `.*.*.*$`, `.*a.*b.*c` | Cubic |
 | RS008 | Unanchored unbounded scan over a broad set | `.+`, `[^<]+` | Linear |
 | RS009 | Loop that can read the same text in more than one way | `^(?:\w+=\w*&?)*$`, `(?:ab?\|b)+$` | Exponential |
-| RS010 | Loop that could not be checked | `(?:a(?:a)?(?=a?))+`, a loop over 64 positions | Unknown |
+| RS010 | Loop that could not be checked | `(?:aa?(?=a))+`, a loop over 64 positions | Unknown |
 
 RS008 is informational and only emitted when no stronger finding exists. The
 predicates treat `low` as safe by default, which keeps broad but linear scans
-from breaking builds. RS010 is emitted at `low` severity when the exact loop
-check cannot run on a loop, and at `medium` when the loop analysis work budget
-runs out, so a pattern that was not fully checked never looks fully verified.
+from breaking builds. RS010 has `medium` severity, which the predicates refuse,
+so a pattern with a loop that was not checked never passes as safe.
 
 Each finding carries `message`, `explanation`, `remediation`, the source
 `index`, and a `detail` object with the bounds, a sample character, a failing
@@ -204,15 +203,17 @@ documented here so the boundary of the rule set is explicit rather than implied.
   whole code space, and without it the dot excludes all four line terminators.
 - A one character separator does not split a chain when both neighbouring scans
   can consume it: `.*a.*` is quadratic and `.*a.*b.*c` is cubic.
-- RS009 is an exact check, but only for loops with at most 64 character positions
-  and without an anchor, lookaround or backreference. A loop is held to
-  the same check whatever its minimum count, so `(...){2,}` is checked like `(...)+`. A loop the check cannot run on gets an RS010 finding
-  at low severity instead of looking verified; the predicates still treat that
-  as safe, so read the findings list, not only the verdict.
+- RS009 is an exact check for loops with at most 64 character positions and
+  without a backreference. A loop is held to the same check whatever its own
+  minimum count, so `(...){2,}` is checked like `(...)+`. Counts of loops inside
+  it are kept as written.
+- An anchor or lookaround in a loop is left out of that check. It can only rule
+  readings out, so a loop with one reading per text without it is safe with it,
+  as in `(?:(?!-->)[\s\S])*`. If there is a second reading without it, the loop
+  gets an RS010 finding, because the check cannot say whether it is ruled out.
 - The exact loop check spends a global work budget per pattern (16 million pair
   graph units, about three maximum size loops). When the budget runs out the
-  remaining loops are not checked and an RS010 finding at medium severity says
-  so, which the default predicate threshold refuses.
+  remaining loops are not checked and get an RS010 finding.
 - Patterns nested more than 500 groups deep are rejected with `RegexParseError`
   before the recursive parser can exhaust the stack. v-mode class set operators
   (`--`, `&&`, nested classes, `\q{...}`) are rejected the same way instead of

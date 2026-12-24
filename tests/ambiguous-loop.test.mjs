@@ -105,25 +105,47 @@ test('large loop bodies with a minimum above one are not skipped', () => {
 });
 
 // A loop the exact check cannot run on must not look verified. RS010 says
-// plainly that the loop was not checked, at low severity so ordinary patterns
-// are not refused.
+// plainly that the loop was not checked, and the predicates refuse it.
 test('a loop too large to analyse is reported as not checked', () => {
   const pattern = '^(?:a(?:a)?' + 'c?'.repeat(63) + ')+$';
   const result = analyzeRegex(pattern);
   const finding = result.findings.find((entry) => entry.rule === RULES.UNCHECKED_LOOP);
   assert.ok(finding, 'expected RS010');
   assert.equal(finding.code, 'RS010');
-  assert.equal(finding.severity, 'low');
-  assert.notEqual(result.risk, 'safe');
+  assert.equal(finding.severity, 'medium');
+  assert.equal(result.safe, false);
+  assert.equal(result.complexity.worstCase, 'unknown');
 });
 
-test('a loop holding a lookaround or an anchor is reported as not checked', () => {
-  for (const pattern of ['^(?:a(?:a)?(?=a?))+$', '^(?:a(?:a)?(?=a))+$', '^(?:a^b)+$']) {
+test('a second reading that an anchor or lookaround may rule out is refused', () => {
+  const patterns = [
+    '^(?:aa?(?=a))+$', '^(?:a(?:a)?(?=a?))+$', '^(?:(?:(?=x)|(?=.))x)+$', '^(?:(?:(?=x))?x)+$',
+    '^(?:(?:\\b|(?!b))a)+$', '^(?:a|(?!b)a)+$'
+  ];
+  for (const pattern of patterns) {
     const result = analyzeRegex(pattern);
     const finding = result.findings.find((entry) => entry.code === 'RS010');
     assert.ok(finding, 'expected RS010 for ' + pattern);
-    assert.equal(finding.severity, 'low');
+    assert.equal(finding.severity, 'medium');
+    assert.equal(result.safe, false);
+    assert.equal(result.complexity.worstCase, 'unknown');
   }
+});
+
+test('anchors and lookarounds in a loop with one reading per text are safe', () => {
+  const patterns = [
+    '^(?:(?!foo).)*$', '^(?:a^b)+$', '(?:\\bfoo\\b\\s*)+$', '(?:[a-z](?=[A-Z])|[A-Z])+',
+    '^(?!-)(?:[a-zA-Z0-9-]{1,63}(?<!-)\\.)+[a-zA-Z]{2,63}$', '^(?:\\d+(?:,|$))+$'
+  ];
+  for (const pattern of patterns) {
+    const result = analyzeRegex(pattern);
+    assert.deepEqual(result.findings.map((entry) => entry.code), [], pattern);
+    assert.equal(result.safe, true);
+  }
+});
+
+test('an unchecked loop does not hide a known exponential one', () => {
+  assert.equal(analyzeRegex('^(?:aa?(?=a))+(?:b+)+$').complexity.worstCase, 'exponential');
 });
 
 test('a loop holding a backreference keeps its shape finding and says it is not checked', () => {
