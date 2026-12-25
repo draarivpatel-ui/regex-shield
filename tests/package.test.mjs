@@ -47,7 +47,12 @@ test('the entry points exist and are wired in exports', () => {
   assert.equal(pkg.module, './src/index.mjs');
   assert.equal(pkg.types, './types/index.d.ts');
   assert.equal(pkg.exports['.'].import, './src/index.mjs');
-  assert.equal(pkg.exports['.'].require, './cjs/index.cjs');
+  const entry = pkg.exports['.'];
+  assert.equal(Object.keys(entry)[0], 'require');
+  assert.equal(entry.require.default, './cjs/index.cjs');
+  assert.equal(entry.require.types, './types/index.d.cts');
+  assert.equal(readFileSync(join(ROOT, entry.require.types), 'utf8'),
+    readFileSync(join(ROOT, entry.types), 'utf8'));
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
 });
 
