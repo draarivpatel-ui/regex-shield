@@ -46,8 +46,15 @@ test('the entry points exist and are wired in exports', () => {
   assert.equal(pkg.main, './cjs/index.cjs');
   assert.equal(pkg.module, './src/index.mjs');
   assert.equal(pkg.types, './types/index.d.ts');
-  assert.equal(pkg.exports['.'].import, './src/index.mjs');
-  assert.equal(pkg.exports['.'].require, './cjs/index.cjs');
+  const entry = pkg.exports['.'];
+  // import comes first, so a bundler that sets both conditions keeps the ES module.
+  assert.deepEqual(Object.keys(entry), ['import', 'require', 'types', 'default']);
+  assert.equal(entry.import.default, './src/index.mjs');
+  assert.equal(entry.import.types, './types/index.d.ts');
+  assert.equal(entry.require.default, './cjs/index.cjs');
+  assert.equal(entry.require.types, './types/index.d.cts');
+  assert.equal(readFileSync(join(ROOT, entry.require.types), 'utf8'),
+    readFileSync(join(ROOT, entry.types), 'utf8'));
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
 });
 
