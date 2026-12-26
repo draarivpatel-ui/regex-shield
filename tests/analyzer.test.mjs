@@ -86,7 +86,7 @@ test('RULES exposes every rule identifier', () => {
     'OVERLAPPING_ALTERNATION',
     'UNCHECKED_LOOP'
   ]);
-  assert.equal(VERSION, '1.1.0');
+  assert.equal(VERSION, '1.1.1');
 });
 
 // ---------------------------------------------------------------------------
