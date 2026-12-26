@@ -141,12 +141,14 @@ export declare const RULES: Readonly<{
 }>;
 
 export declare class RegexParseError extends Error {
+  constructor(message: string, pattern: string, index?: number);
   name: 'RegexParseError';
   pattern: string;
   index: number;
 }
 
 export declare class UnsafeRegexError extends Error {
+  constructor(analysis: Analysis);
   name: 'UnsafeRegexError';
   pattern: string;
   flags: string;
