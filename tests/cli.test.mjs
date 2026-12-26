@@ -27,7 +27,7 @@ test('--help prints usage and exits zero', () => {
 test('--version prints the package version', () => {
   const result = run(['--version']);
   assert.equal(result.status, 0);
-  assert.equal(result.stdout.trim(), '1.1.0');
+  assert.equal(result.stdout.trim(), '1.1.1');
 });
 
 test('no arguments is a usage error', () => {
@@ -56,7 +56,7 @@ test('--json emits parseable deterministic JSON', () => {
   assert.equal(first.status, 1);
   const payload = JSON.parse(first.stdout);
   assert.equal(payload.tool, 'regex-shield');
-  assert.equal(payload.version, '1.1.0');
+  assert.equal(payload.version, '1.1.1');
   assert.equal(payload.threshold, 'medium');
   assert.equal(payload.safe, false);
   assert.equal(payload.results[0].risk, 'critical');

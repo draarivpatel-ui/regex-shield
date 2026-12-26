@@ -2663,7 +2663,7 @@ const {
 const { parseRegex, RegexParseError } = __internalRequire('./parser.mjs');
 const { CharSet } = __internalRequire('./charset.mjs');
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 
 // Batch helper: analyze an array of patterns and return one result per entry.
 // Invalid patterns throw, exactly like analyzeRegex, so a scan failure is never

@@ -1,6 +1,6 @@
 {
   "name": "@aarivbuildz/regex-shield",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Zero-dependency ReDoS and catastrophic-backtracking analyzer for JavaScript regular expressions, with a real regex AST parser and CWE-1333 classification.",
   "license": "MIT",
   "type": "module",
