@@ -428,6 +428,14 @@ test('scan returns one indexed result per pattern', () => {
   assert.equal(results[2].risk, 'critical');
 });
 
+test('scan propagates a parse error after a safe pattern', () => {
+  assert.throws(() => scan(['^a$', '(a']), RegexParseError);
+});
+
+test('scan propagates a parse error after a dangerous pattern', () => {
+  assert.throws(() => scan(['(a+)+$', '(b']), RegexParseError);
+});
+
 test('scan rejects non array input', () => {
   assert.throws(() => scan('(a+)+$'), TypeError);
 });
