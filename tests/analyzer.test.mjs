@@ -432,6 +432,14 @@ test('scan rejects non array input', () => {
   assert.throws(() => scan('(a+)+$'), TypeError);
 });
 
+test('scan throws RegexParseError on an invalid pattern', () => {
+  assert.throws(() => scan(['^a$', '(a']), RegexParseError);
+});
+
+test('scan throws RegexParseError when an invalid pattern follows a dangerous one', () => {
+  assert.throws(() => scan(['(a+)+$', '(b']), RegexParseError);
+});
+
 test('analysis is deterministic across repeated calls', () => {
   const first = analyzeRegex('^(\\w+\\s?)*$');
   const second = analyzeRegex('^(\\w+\\s?)*$');
